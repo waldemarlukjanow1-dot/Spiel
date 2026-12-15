@@ -1,0 +1,6 @@
+chatterbox-tts
+setuptools<81
+soundfile
+numpy
+praat-parselmouth
+faster-whisper
