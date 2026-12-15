@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""TikTok-Stimme: Text rein, fertige MP3 raus.
+"""TikTok-Stimme: Text rein, fertige Audiodatei (MP3 oder WAV) raus.
 
 Beispiel:
     python sprich.py "Dein Text hier" -o video1.mp3
-    python sprich.py -i skript.txt -o video2.mp3
+    python sprich.py -i skript.txt -o video2.wav
 
 Ablauf:
- 1. Text in Sätze/Phrasen teilen
- 2. Jede Phrase mit Chatterbox Multilingual (Deutsch) erzeugen,
-    Klangfarbe aus der CC0-Referenz (Thorsten-Voice)
- 3. Natürliche, leicht unregelmäßige Pausen einfügen
- 4. Tempo und Tonhöhe auf das Zielprofil bringen
- 5. TikTok-Mastering (Kompression, -14 LUFS)
+ 1. Text in Abschnitte von bis zu ~2 Sätzen teilen (lange Abschnitte = natürlicher Fluss)
+ 2. Jeden Abschnitt mit Chatterbox Multilingual (Deutsch) erzeugen,
+    Klangfarbe/Sprechweise aus der CC0-Referenz (Thorsten-Voice)
+ 3. Abschnitte mit weichen Übergängen, leicht unregelmäßigen Pausen und
+    leisem Raumklang statt digitaler Stille verbinden
+ 4. Tempo nur behutsam angleichen (starke Streckung klingt nach Roboter)
+ 5. Sanftes Mastering für Social Media (-14 LUFS)
 """
 import argparse, os, random, re, subprocess, sys, tempfile
 
@@ -19,82 +20,82 @@ import numpy as np
 import soundfile as sf
 
 HIER = os.path.dirname(os.path.abspath(__file__))
+STANDARD_REFERENZ = os.path.join(HIER, "referenz_lebendig_cc0.wav")
 
-# Zielprofil, gemessen an der Referenz (KI-Stimme aus dem Beispielvideo)
 PROFIL = {
-    "wpm": 190,          # Wörter pro Minute
-    "f0_median": 110.0,  # Hz, tiefe Männerstimme
-    "pause_satz": (0.30, 0.42),   # Sekunden zwischen Sätzen
-    "pause_phrase": (0.08, 0.16), # zwischen Phrasen innerhalb eines Satzes
+    "wpm": 190,                    # Ziel: Wörter pro Minute inkl. Pausen
+    "pause_satz": (0.28, 0.45),    # Sekunden zwischen Abschnitten
 }
 
-MAX_STRECKUNG = 1.3  # stärker beschleunigen klingt künstlich
+# Nachträgliche Tempoänderung klein halten: alles über ~10 % erzeugt
+# hörbare Artefakte (metallisch, "Roboter").
+TEMPO_GRENZEN = (0.95, 1.10)
 
 EINSTELLUNGEN = {
-    "exaggeration": 0.7,   # Ausdrucksstärke (0.5 = neutral)
-    "cfg_weight": 0.3,     # niedriger = lockerer, schnellerer Sprechfluss
-    "temperature": 0.9,
+    "exaggeration": 0.6,   # Ausdrucksstärke (0.5 = neutral)
+    "cfg_weight": 0.5,     # Bindung an Text/Referenz
+    "temperature": 0.9,    # etwas Variation = menschlicher
+    "max_woerter": 28,     # Wörter pro Abschnitt
 }
 
 
-def teile_text(text):
-    """Teilt in Sätze; sehr lange Sätze zusätzlich an Kommas."""
+def teile_text(text, max_woerter=EINSTELLUNGEN["max_woerter"]):
+    """Fasst Sätze zu Abschnitten zusammen, ohne max_woerter zu überschreiten."""
     text = re.sub(r"\s+", " ", text.strip())
-    saetze = re.findall(r"[^.!?…]+[.!?…]*", text)
-    stuecke = []  # (text, ist_satzende)
-    for s in (x.strip() for x in saetze):
-        if not s:
-            continue
-        if len(s.split()) > 22 and "," in s:
-            teile = [t.strip() for t in s.split(",") if t.strip()]
-            for i, t in enumerate(teile):
-                ende = i == len(teile) - 1
-                stuecke.append((t if ende else t + ",", ende))
+    saetze = [s.strip() for s in re.findall(r"[^.!?…]+[.!?…]*", text) if s.strip()]
+    abschnitte, aktuell = [], []
+    for s in saetze:
+        n = len(s.split())
+        if aktuell and len(" ".join(aktuell).split()) + n > max_woerter:
+            abschnitte.append(" ".join(aktuell))
+            aktuell = []
+        aktuell.append(s)
+    if aktuell:
+        abschnitte.append(" ".join(aktuell))
+    # Überlange Einzelsätze an Kommas teilen
+    ergebnis = []
+    for a in abschnitte:
+        if len(a.split()) > max_woerter + 8 and "," in a:
+            teile = [t.strip() for t in a.split(",") if t.strip()]
+            puffer = ""
+            for t in teile:
+                kandidat = f"{puffer}, {t}" if puffer else t
+                if puffer and len(kandidat.split()) > max_woerter:
+                    ergebnis.append(puffer + ",")
+                    puffer = t
+                else:
+                    puffer = kandidat
+            ergebnis.append(puffer)
         else:
-            stuecke.append((s, True))
-    return stuecke
+            ergebnis.append(a)
+    return ergebnis
 
 
-def kuerze_stille(wav, sr, schwelle=0.01):
+def schneide(wav, sr, schwelle=0.012):
+    """Stille am Rand entfernen, dabei Ein-/Ausklang stehen lassen."""
     idx = np.where(np.abs(wav) > schwelle)[0]
     if len(idx) == 0:
         return wav
-    a = max(0, idx[0] - int(0.02 * sr))
-    b = min(len(wav), idx[-1] + int(0.06 * sr))
+    a = max(0, idx[0] - int(0.04 * sr))
+    b = min(len(wav), idx[-1] + int(0.12 * sr))
     return wav[a:b]
 
 
-def median_f0(pfad):
-    try:
-        import parselmouth
-    except ImportError:
-        return None
-    f = parselmouth.Sound(pfad).to_pitch(0.01, 60, 400).selected_array["frequency"]
-    v = f[f > 0]
-    return float(np.median(v)) if len(v) else None
+def blende(wav, sr, ms=12):
+    n = min(int(sr * ms / 1000), len(wav) // 2)
+    if n > 0:
+        r = np.linspace(0, 1, n, dtype=wav.dtype)
+        wav = wav.copy()
+        wav[:n] *= r
+        wav[-n:] *= r[::-1]
+    return wav
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("text", nargs="?", help="Zu sprechender Text")
-    ap.add_argument("-i", "--input", help="Textdatei statt Text")
-    ap.add_argument("-o", "--output", default="ausgabe.mp3")
-    ap.add_argument("--referenz", default=os.path.join(HIER, "referenz_thorsten_cc0.wav"))
-    ap.add_argument("--tempo", type=float, default=1.0, help="zusätzlicher Tempofaktor, z. B. 1.1")
-    ap.add_argument("--ausdruck", type=float, default=EINSTELLUNGEN["exaggeration"])
-    ap.add_argument("--cfg", type=float, default=EINSTELLUNGEN["cfg_weight"])
-    ap.add_argument("--temp", type=float, default=EINSTELLUNGEN["temperature"])
-    ap.add_argument("--seed", type=int, default=None)
-    ap.add_argument("--kein-pitch", action="store_true", help="Tonhöhe nicht angleichen")
-    args = ap.parse_args()
-
-    text = open(args.input, encoding="utf-8").read() if args.input else args.text
-    if not text:
-        ap.error("Bitte Text oder --input angeben")
-    tts = lade_modell()
-    erzeuge(tts, text, args.output, referenz=args.referenz, tempo=args.tempo,
-            ausdruck=args.ausdruck, cfg=args.cfg, temp=args.temp,
-            seed=args.seed, pitch_angleichen=not args.kein_pitch)
+def raumklang(n, pegel_db=-62):
+    """Leises, gefiltertes Rauschen: echte Aufnahmen sind nie digital still."""
+    x = np.random.randn(n).astype(np.float32)
+    x = np.convolve(x, np.ones(8) / 8, mode="same")  # weicher, weniger Zischen
+    return x / (np.abs(x).max() + 1e-9) * (10 ** (pegel_db / 20))
 
 
 def lade_modell():
@@ -105,9 +106,10 @@ def lade_modell():
     return ChatterboxMultilingualTTS.from_pretrained(device=geraet)
 
 
-def erzeuge(tts, text, ausgabe, referenz=os.path.join(HIER, "referenz_thorsten_cc0.wav"),
-            tempo=1.0, ausdruck=EINSTELLUNGEN["exaggeration"], cfg=EINSTELLUNGEN["cfg_weight"],
-            temp=EINSTELLUNGEN["temperature"], seed=None, pitch_angleichen=True):
+def erzeuge(tts, text, ausgabe, referenz=STANDARD_REFERENZ, tempo=1.0,
+            ausdruck=EINSTELLUNGEN["exaggeration"], cfg=EINSTELLUNGEN["cfg_weight"],
+            temp=EINSTELLUNGEN["temperature"], max_woerter=EINSTELLUNGEN["max_woerter"],
+            seed=None, tempo_angleichen=True):
     import torch
     if seed is not None:
         random.seed(seed)
@@ -116,54 +118,67 @@ def erzeuge(tts, text, ausgabe, referenz=os.path.join(HIER, "referenz_thorsten_c
     sr = tts.sr
 
     teile = []
-    stuecke = teile_text(text)
-    for n, (stueck, satzende) in enumerate(stuecke, 1):
-        print(f"[{n}/{len(stuecke)}] {stueck}", file=sys.stderr)
-        wav = tts.generate(
-            stueck,
-            language_id="de",
-            audio_prompt_path=referenz,
-            exaggeration=ausdruck,
-            cfg_weight=cfg,
-            temperature=temp,
-        )
-        wav = kuerze_stille(wav.squeeze().cpu().numpy(), sr)
+    abschnitte = teile_text(text, max_woerter)
+    for n, abschnitt in enumerate(abschnitte, 1):
+        print(f"[{n}/{len(abschnitte)}] {abschnitt}", file=sys.stderr)
+        wav = tts.generate(abschnitt, language_id="de", audio_prompt_path=referenz,
+                           exaggeration=ausdruck, cfg_weight=cfg, temperature=temp)
+        wav = blende(schneide(wav.squeeze().cpu().numpy().astype(np.float32), sr), sr)
         teile.append(wav)
-        if n < len(stuecke):
-            lo, hi = PROFIL["pause_satz"] if satzende else PROFIL["pause_phrase"]
-            teile.append(np.zeros(int(random.uniform(lo, hi) * sr), dtype=wav.dtype))
-
+        if n < len(abschnitte):
+            teile.append(np.zeros(int(random.uniform(*PROFIL["pause_satz"]) * sr), np.float32))
     roh = np.concatenate(teile)
+    roh = roh + raumklang(len(roh))
+
+    woerter = len(re.findall(r"\w+", text))
+    ist_wpm = woerter / (len(roh) / sr) * 60
+    faktor = tempo
+    if tempo_angleichen:
+        faktor *= min(max(PROFIL["wpm"] / ist_wpm, TEMPO_GRENZEN[0]), TEMPO_GRENZEN[1])
+    print(f"Ist {ist_wpm:.0f} Wörter/min -> Tempo x{faktor:.2f}", file=sys.stderr)
+
+    filter_ = []
+    if abs(faktor - 1) > 0.005:
+        filter_.append(f"rubberband=tempo={faktor:.4f}:formant=preserved:pitchq=quality:window=short")
+    filter_ += [
+        "highpass=f=70",
+        "equalizer=f=160:t=q:w=1:g=1.5",
+        "equalizer=f=4000:t=q:w=1.5:g=1.5",
+        "acompressor=threshold=-22dB:ratio=2.5:attack=10:release=120:makeup=1.5",
+        "loudnorm=I=-14:TP=-1.5:LRA=7",
+    ]
+    endung = os.path.splitext(ausgabe)[1].lower()
+    codec = ["-c:a", "pcm_s24le"] if endung == ".wav" else ["-b:a", "256k"]
     with tempfile.TemporaryDirectory() as tmp:
         rohpfad = os.path.join(tmp, "roh.wav")
-        sf.write(rohpfad, roh, sr)
-
-        # Tempo: Ziel-Wörter/min aus Wortzahl und Sprechdauer
-        woerter = len(re.findall(r"\w+", text))
-        ist_wpm = woerter / (len(roh) / sr) * 60
-        faktor = min(max(PROFIL["wpm"] / ist_wpm, 0.85), MAX_STRECKUNG) * tempo
-        # Tonhöhe: Halbtöne Richtung Zielprofil (max. ±3)
-        pitch = 1.0
-        if pitch_angleichen:
-            f0 = median_f0(rohpfad)
-            if f0:
-                ht = max(-3, min(3, 12 * np.log2(PROFIL["f0_median"] / f0)))
-                pitch = 2 ** (ht / 12)
-        print(f"Ist {ist_wpm:.0f} Wörter/min -> Tempo x{faktor:.2f}, Tonhöhe x{pitch:.3f}", file=sys.stderr)
-
-        filter_ = (
-            f"rubberband=tempo={faktor:.4f}:pitch={pitch:.4f}:formant=preserved,"
-            "highpass=f=70,"
-            "equalizer=f=180:t=q:w=1:g=2,equalizer=f=3500:t=q:w=1.5:g=2,"
-            "acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80:makeup=2,"
-            "loudnorm=I=-14:TP=-1.5:LRA=4"
-        )
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", rohpfad, "-af", filter_,
-             "-ar", "44100", "-b:a", "192k", ausgabe],
-            check=True,
-        )
+        sf.write(rohpfad, roh, sr, subtype="FLOAT")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", rohpfad,
+                        "-af", ",".join(filter_), "-ar", "48000", *codec, ausgabe], check=True)
     print(f"Fertig: {ausgabe}", file=sys.stderr)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("text", nargs="?", help="Zu sprechender Text")
+    ap.add_argument("-i", "--input", help="Textdatei statt Text")
+    ap.add_argument("-o", "--output", default="ausgabe.mp3", help=".mp3 oder .wav")
+    ap.add_argument("--referenz", default=STANDARD_REFERENZ)
+    ap.add_argument("--tempo", type=float, default=1.0, help="zusätzlicher Tempofaktor, z. B. 1.05")
+    ap.add_argument("--ausdruck", type=float, default=EINSTELLUNGEN["exaggeration"])
+    ap.add_argument("--cfg", type=float, default=EINSTELLUNGEN["cfg_weight"])
+    ap.add_argument("--temp", type=float, default=EINSTELLUNGEN["temperature"])
+    ap.add_argument("--max-woerter", type=int, default=EINSTELLUNGEN["max_woerter"])
+    ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--kein-tempo", action="store_true", help="Tempo nicht nachträglich ändern")
+    args = ap.parse_args()
+
+    text = open(args.input, encoding="utf-8").read() if args.input else args.text
+    if not text:
+        ap.error("Bitte Text oder --input angeben")
+    tts = lade_modell()
+    erzeuge(tts, text, args.output, referenz=args.referenz, tempo=args.tempo,
+            ausdruck=args.ausdruck, cfg=args.cfg, temp=args.temp, max_woerter=args.max_woerter,
+            seed=args.seed, tempo_angleichen=not args.kein_tempo)
 
 
 if __name__ == "__main__":
