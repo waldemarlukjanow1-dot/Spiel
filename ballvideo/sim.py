@@ -6,8 +6,10 @@ Koordinaten: Mathematisch (x rechts, y oben), Ursprung = Kreismittelpunkt = Zahn
 Regeln:
 - Keine Schwerkraft, Bälle fliegen mit ~konstanter Geschwindigkeit, elastische Stöße
   an Außenkreis, Zahnrad, Armen und untereinander.
-- Wird ein Ball zwischen beiden Armen eingeklemmt, zerplatzt er und es entstehen
-  4 neue Bälle der nächsten Farbe.
+- Gerät ein Ball zwischen die beiden Arme, wird er von ihnen mitgenommen und
+  sichtbar zusammengedrückt. Ist er platt genug, zerplatzt er und es entstehen
+  4 neue Bälle der nächsten Farbe. Das passiert JEDES Mal: 1 → 4 → 16 → …
+  bis der Kreis voll ist.
 """
 import math
 import random
@@ -33,7 +35,7 @@ BALL_SPEED = 1.0      # Radien pro Sekunde
 MAX_TEMPO_FAKTOR = 1.6  # nie schneller als 1,6x Normaltempo
 KINDER = 4            # neue Bälle pro zerplatztem Ball
 PAKET_ABSTAND = 0.22  # Paket erscheint so weit außerhalb der Platzstelle
-PAKET_TEMPO = 0.3     # Anfangstempo des Pakets (Anteil vom Normaltempo)
+PAKET_TEMPO = 0.55    # Anfangstempo neuer Bälle (Anteil vom Normaltempo)
 
 
 def _hex_gitter(n=60, abstand=2.06 * 0.039):
@@ -48,28 +50,12 @@ def _hex_gitter(n=60, abstand=2.06 * 0.039):
 
 
 HEX = _hex_gitter()
-MAX_BAELLE = 140
-QUETSCH = 0.8        # Ball platzt, wenn der Spalt kleiner als 80 % seines Durchmessers ist
-SCHUTZZEIT = 0.6
-# Choreografie wie im Referenzvideo: Die Arme schließen sich alle 2,09 s, zerplatzen
-# lassen sie Bälle aber nur bei jedem zweiten Mal (1,1 s / 5,3 s / 9,4 s / 13,6 s).
-# Bei den anderen Malen werden eingeklemmte Bälle nur herausgedrückt.
-ZYKLUS = 2 * math.pi / abs(ARMS[0]["omega"] - ARMS[1]["omega"])
-ERSTES_PLATZEN = 1.07
-
-
-# Höchstzahl zerplatzender Bälle je Schließen (Zyklus-Nr.) wie in der Referenz:
-# 1 Magenta, 3 Türkis, 1 Orange; danach frei (max. 6).
-PLATZ_LIMIT = {0: 1, 2: 3, 4: 1}
-
-
-def zyklus_nr(t):
-    return round((t - ERSTES_PLATZEN) / ZYKLUS)
-
-
-def platzen_erlaubt(t, zaehler):
-    k = zyklus_nr(t)
-    return k % 2 == 0 and zaehler.get(k, 0) < PLATZ_LIMIT.get(k, 6)      # neu entstandene Bälle können so lange nicht zerplatzen
+MAX_BAELLE = 420       # Kreis ist dann gut gefüllt
+QUETSCH_DAUER = 0.3    # so lange wird ein gefangener Ball sichtbar zusammengedrückt, dann platzt er
+QUETSCH_MIN = 0.42     # stärkste Verformung (42 % der Dicke)
+SCHUTZZEIT = 0.3       # frisch entstandene Bälle gleiten so lange über die Arme
+NEU_OHNE_STOSS = 0.2   # ... und stoßen so lange noch nicht mit anderen Bällen
+ZYKLUS = 2 * math.pi / abs(ARMS[0]["omega"] - ARMS[1]["omega"])   # Arme schließen sich alle 2,09 s
 
 
 def arm_winkel(i, t):
@@ -119,6 +105,10 @@ class Ball:
     id: int = 0
     geist_bis: float = -1.0   # bis dahin gleitet der Ball über einen Arm hinweg
     geist_arm: int = -1       # 0/1 = dieser Arm, 2 = beide
+    gefangen: bool = False
+    gefangen_seit: float = 0.0
+    quetsch: float = 1.0      # 1 = rund, <1 = zusammengedrückt (für Physik und Bild)
+    q_winkel: float = 0.0     # Richtung, in der gedrückt wird
 
 
 @dataclass
@@ -146,8 +136,6 @@ class Simulation:
     def __post_init__(self):
         self.rng = random.Random(self.seed)
         self._next_id = 0
-        self._paket = None         # aktuelles Ballpaket (Mitte, Geschwindigkeit, Zeit, Anzahl)
-        self._platzzaehler = {}    # zerplatzte Bälle je Zyklus
         self._add(self.start_x, self.start_y,
                   BALL_SPEED * math.cos(self.start_winkel), BALL_SPEED * math.sin(self.start_winkel), 0)
 
@@ -155,7 +143,7 @@ class Simulation:
         b = Ball(x, y, vx, vy, gen, self.t, self._next_id)
         if self.t > 0:
             # neu entstandene Bälle gleiten anfangs über die Arme, statt herausgeschleudert zu werden
-            b.geist_arm, b.geist_bis = 2, self.t + 0.3
+            b.geist_arm, b.geist_bis = 2, self.t + SCHUTZZEIT
         self.baelle.append(b)
         self._next_id += 1
 
@@ -194,23 +182,55 @@ class Simulation:
                     self.ereignisse.append(Ereignis(t, "zahnrad", b.x, b.y, b.gen, -vn))
                 b.x, b.y = nx * lim, ny * lim
             # Arme
+            b.quetsch = 1.0
             kontakte = []
-            abstaende = []
             for i in range(2):
-                if t < b.geist_bis and b.geist_arm in (i, 2):
-                    # solange der Ball den Arm noch überlappt, Gleiten verlängern (kein Ruck am Ende)
-                    qx, qy = naechster_punkt_arm(i, t, b.x, b.y)
-                    if math.hypot(b.x - qx, b.y - qy) < ARM_T / 2 + BALL_R:
-                        b.geist_bis = max(b.geist_bis, t + 0.03)
-                    abstaende.append(1.0)
-                    continue
                 qx, qy = naechster_punkt_arm(i, t, b.x, b.y)
                 dx, dy = b.x - qx, b.y - qy
                 dist = math.hypot(dx, dy)
-                abstaende.append(dist)
                 lim = ARM_T / 2 + BALL_R
-                if dist < lim:
-                    nx, ny = (dx / dist, dy / dist) if dist > 1e-9 else (1.0, 0.0)
+                if t < b.geist_bis and b.geist_arm in (i, 2):
+                    if dist < lim:   # noch über dem Arm -> weitergleiten, kein Ruck
+                        b.geist_bis = max(b.geist_bis, t + 0.03)
+                    continue
+                nx, ny = (dx / dist, dy / dist) if dist > 1e-9 else (1.0, 0.0)
+                kontakte.append((i, qx, qy, nx, ny, dist))
+            gequetscht = False
+            if len(kontakte) == 2:
+                (_, q1x, q1y, n1x, n1y, d1), (_, q2x, q2y, n2x, n2y, d2) = kontakte
+                # Ball steckt zwischen beiden Armen, wenn der Platz zwischen ihnen kleiner
+                # als der Ball ist (Summe der Abstände) und er von beiden Seiten berührt wird
+                eng = d1 + d2 < 2 * (ARM_T / 2 + BALL_R) * 1.01 and n1x * n2x + n1y * n2y < -0.2
+                # Einmal gefangen bleibt gefangen, bis der Ball gequetscht ist und platzt
+                if eng or (b.gefangen and d1 + d2 < 2 * (ARM_T / 2 + BALL_R) * 2.0):
+                    # Ball sitzt zwischen beiden Armen: Er wird mitgenommen und gequetscht
+                    gequetscht = True
+                    spalt = math.hypot(q2x - q1x, q2y - q1y) - ARM_T
+                    if not b.gefangen:
+                        b.gefangen_seit = t
+                    tau = (t - b.gefangen_seit) / QUETSCH_DAUER
+                    # sichtbar und gleichmäßig plattdrücken (sanft beschleunigend)
+                    b.quetsch = 1 - (1 - QUETSCH_MIN) * min(1.0, tau) ** 1.5
+                    b.q_winkel = math.atan2(q2y - q1y, q2x - q1x)
+                    # sanft in die Mitte zwischen den Armen ziehen (kein Sprung)
+                    mx, my = (q1x + q2x) / 2, (q1y + q2y) / 2
+                    k = min(1.0, dt * 18)
+                    b.x += (mx - b.x) * k
+                    b.y += (my - b.y) * k
+                    w1, w2 = ARMS[0]["omega"], ARMS[1]["omega"]
+                    b.vx = (-w1 * q1y - w2 * q2y) / 2
+                    b.vy = (w1 * q1x + w2 * q2x) / 2
+                    if not b.gefangen:
+                        b.gefangen = True
+                        self.ereignisse.append(Ereignis(t, "gefangen", b.x, b.y, b.gen))
+                    if tau >= 1.0:
+                        zerplatzt.append(b)
+            if not gequetscht:
+                b.gefangen = False
+                for (i, qx, qy, nx, ny, dist) in kontakte:
+                    lim = ARM_T / 2 + BALL_R
+                    if dist >= lim:
+                        continue
                     w = ARMS[i]["omega"]
                     sx, sy = -w * qy, w * qx          # Geschwindigkeit der Armoberfläche
                     rvx, rvy = b.vx - sx, b.vy - sy
@@ -220,21 +240,6 @@ class Simulation:
                         b.vy = sy + rvy - 2 * vn * ny
                         self.ereignisse.append(Ereignis(t, "arm", b.x, b.y, b.gen, -vn))
                     b.x, b.y = qx + nx * lim, qy + ny * lim
-                    kontakte.append((nx, ny))
-            if len(kontakte) == 2:
-                (n1x, n1y), (n2x, n2y) = kontakte
-                # Nur echtes Einklemmen: Spalt zwischen den Armen deutlich kleiner als der Ball
-                spalt = abstaende[0] + abstaende[1] - ARM_T
-                if n1x * n2x + n1y * n2y < -0.2 and spalt < QUETSCH * 2 * BALL_R:
-                    if t - b.geboren > SCHUTZZEIT and platzen_erlaubt(t, self._platzzaehler):
-                        zerplatzt.append(b)
-                        k = zyklus_nr(t)
-                        self._platzzaehler[k] = self._platzzaehler.get(k, 0) + 1
-                    else:
-                        # Nicht platzen: Ball gleitet fließend über den schnelleren Arm,
-                        # statt ruckartig durch ihn hindurchgedrückt zu werden
-                        b.geist_arm = 2
-                        b.geist_bis = t + 0.25
             # Geschwindigkeit sanft auf Sollwert halten (wie in der Referenz)
             s = math.hypot(b.vx, b.vy) or 1e-9
             # Neue Bälle starten langsam als Paket und werden in ~1,2 s auf Normaltempo gebracht
@@ -243,30 +248,24 @@ class Simulation:
             k = 1 + (ziel / s - 1) * min(1.0, 6.0 * dt)
             # harte Obergrenze: eingeklemmte Bälle dürfen nicht "aufgepumpt" werden
             k = min(k, MAX_TEMPO_FAKTOR * ziel / s)
-            b.vx *= k
-            b.vy *= k
+            if not gequetscht:
+                b.vx *= k
+                b.vy *= k
 
-        # Ball-Ball-Stöße
-        bl = self.baelle
-        for i in range(len(bl)):
-            a = bl[i]
-            for j in range(i + 1, len(bl)):
-                c = bl[j]
-                dx, dy = c.x - a.x, c.y - a.y
-                if abs(dx) > 2 * BALL_R or abs(dy) > 2 * BALL_R:
-                    continue
-                d2 = dx * dx + dy * dy
-                if d2 < (2 * BALL_R) ** 2 and d2 > 1e-12:
-                    d = math.sqrt(d2)
-                    nx, ny = dx / d, dy / d
-                    rv = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny
-                    if rv < 0:
-                        a.vx += rv * nx; a.vy += rv * ny
-                        c.vx -= rv * nx; c.vy -= rv * ny
-                        self.ereignisse.append(Ereignis(self.t, "ball", a.x, a.y, a.gen, -rv))
-                    ueber = (2 * BALL_R - d) / 2
-                    a.x -= nx * ueber; a.y -= ny * ueber
-                    c.x += nx * ueber; c.y += ny * ueber
+        # Ball-Ball-Stöße (Raster, damit auch Hunderte Bälle schnell bleiben)
+        zelle = 2 * BALL_R
+        raster = {}
+        for b in self.baelle:
+            raster.setdefault((int((b.x + 2) / zelle), int((b.y + 2) / zelle)), []).append(b)
+        for (cx, cy), liste in raster.items():
+            nachbarn = []
+            for ox, oy in ((0, 0), (1, 0), (0, 1), (1, 1), (1, -1)):
+                nachbarn.append(raster.get((cx + ox, cy + oy), ()))
+            for a_i, a in enumerate(liste):
+                for k, nl in enumerate(nachbarn):
+                    kand = nl[a_i + 1:] if k == 0 else nl
+                    for c in kand:
+                        self._stoss(a, c)
 
         for b in zerplatzt:
             if b not in self.baelle:
@@ -275,33 +274,47 @@ class Simulation:
             self.ereignisse.append(Ereignis(self.t, "platzen", b.x, b.y, b.gen))
             self._spawne(b)
 
+    def _stoss(self, a, c):
+        if a.gefangen and c.gefangen:
+            return                      # beide werden gerade gequetscht: dürfen sich überlappen
+        t = self.t
+        if t - a.geboren < NEU_OHNE_STOSS and a.geboren > 0 or t - c.geboren < NEU_OHNE_STOSS and c.geboren > 0:
+            return                      # frisch entstandene Bälle quellen erst heraus
+        dx, dy = c.x - a.x, c.y - a.y
+        d2 = dx * dx + dy * dy
+        if d2 >= (2 * BALL_R) ** 2 or d2 < 1e-12:
+            return
+        d = math.sqrt(d2)
+        nx, ny = dx / d, dy / d
+        rv = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny
+        if rv < 0:
+            if not a.gefangen:
+                a.vx += rv * nx; a.vy += rv * ny
+            if not c.gefangen:
+                c.vx -= rv * nx; c.vy -= rv * ny
+        # Überlappung sanft auflösen (max. Weg je Teilschritt), damit nichts springt
+        ueber = min((2 * BALL_R - d) / 2, 0.0025)
+        if a.gefangen:
+            c.x += nx * 2 * ueber; c.y += ny * 2 * ueber
+        elif c.gefangen:
+            a.x -= nx * 2 * ueber; a.y -= ny * 2 * ueber
+        else:
+            a.x -= nx * ueber; a.y -= ny * ueber
+            c.x += nx * ueber; c.y += ny * ueber
+
     def _spawne(self, b):
-        """Neue Bälle erscheinen wie im Video als dicht gepacktes Paket außerhalb der
-        Arme und lösen sich dann langsam auf. Mehrere Bälle, die kurz nacheinander
-        platzen, füllen dasselbe Paket."""
-        frei = MAX_BAELLE - len(self.baelle)
-        n = max(0, min(KINDER, frei))
-        p = self._paket
-        if p is None or self.t - p["t"] > 0.25:
-            d = math.hypot(b.x, b.y) or 1e-9
-            ox, oy = b.x / d, b.y / d
-            r = min(d + PAKET_ABSTAND, 0.78)
-            w = math.atan2(oy, ox) + self.rng.uniform(-0.3, 0.3)
-            p = self._paket = {"x": ox * r, "y": oy * r, "t": self.t, "n": 0,
-                               "vx": math.cos(w), "vy": math.sin(w)}
+        """Aus dem gequetschten Ball werden 4 neue: Sie quellen an der Quetschstelle
+        heraus (kleines 2x2-Paket) und fliegen nach außen auseinander."""
+        n = max(0, min(KINDER, MAX_BAELLE - len(self.baelle)))
+        d = math.hypot(b.x, b.y) or 1e-9
+        ox, oy = b.x / d, b.y / d
+        px, py = b.x + ox * 0.05, b.y + oy * 0.05
+        grund = math.atan2(oy, ox)
         for k in range(n):
-            hx, hy = HEX[p["n"] % len(HEX)]
-            p["n"] += 1
-            # langsame Explosion: gemeinsame Drift + radial vom Paketmittelpunkt weg
-            d = math.hypot(hx, hy)
-            if d < 1e-6:
-                w = self.rng.uniform(0, 2 * math.pi)
-                rx, ry = math.cos(w), math.sin(w)
-            else:
-                rx, ry = hx / d, hy / d
-            vx = BALL_SPEED * (0.2 * p["vx"] + 0.4 * rx)
-            vy = BALL_SPEED * (0.2 * p["vy"] + 0.4 * ry)
-            self._add(p["x"] + hx, p["y"] + hy, vx, vy, b.gen + 1)
+            w = grund + (k - (n - 1) / 2) * 0.55 + self.rng.uniform(-0.15, 0.15)
+            rx, ry = math.cos(w), math.sin(w)
+            v = BALL_SPEED * 0.55
+            self._add(px + rx * 1.05 * BALL_R, py + ry * 1.05 * BALL_R, v * rx, v * ry, b.gen + 1)
 
 
 def simuliere(dauer=15.0, **kw):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Erzeugt das 15-Sekunden-Testvideo (1080x1920, 60 fps, H.264 + AAC).
 
-    python erstelle_video.py [-o ausgabe.mp4] [--sekunden 15] [--seed 2 --winkel -1.5]
+    python erstelle_video.py [-o ausgabe.mp4] [--sekunden 15] [--seed 1 --winkel 0.1]
 """
 import argparse, os, subprocess, sys, tempfile
 import numpy as np
@@ -14,8 +14,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-o", "--output", default="ball_test_15s.mp4")
     ap.add_argument("--sekunden", type=float, default=15.0)
-    ap.add_argument("--seed", type=int, default=2)        # per suche.py gefunden:
-    ap.add_argument("--winkel", type=float, default=-1.5)  # Zerplatzen wie in der Referenz
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--winkel", type=float, default=0.1)  # Startrichtung des ersten Balls
     args = ap.parse_args()
 
     s = sim.Simulation(seed=args.seed, start_winkel=args.winkel)
@@ -34,7 +34,7 @@ def main():
             if e.art == "platzen" and not any(e is x for x, _ in effekte):
                 effekte.append((e, render.splitter_fuer(e, idx)))
         aktiv = [(e, sp) for e, sp in effekte if 0 <= t - e.t <= render.EFFEKT_DAUER]
-        baelle = [(b.x, b.y, b.gen, b.id, b.geboren) for b in s.baelle]
+        baelle = [(b.x, b.y, b.gen, b.id, b.geboren, b.quetsch, b.q_winkel) for b in s.baelle]
         ff.stdin.write(render.Renderer.frame(r, t, baelle, aktiv).tobytes())
         if f % 60 == 0:
             print(f"Frame {f}/{n}, Bälle {len(baelle)}", file=sys.stderr)

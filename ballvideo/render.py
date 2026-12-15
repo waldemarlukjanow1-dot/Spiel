@@ -128,22 +128,30 @@ class Renderer:
         c.drawCircle(0, 0, rad * 0.13, skia.Paint(AntiAlias=True, Color=skia.Color(96, 96, 102)))
         c.restore()
 
-    def _ball(self, x, y, gen, skala=1.0, alpha=255):
+    def _ball(self, x, y, gen, skala=1.0, alpha=255, quetsch=1.0, q_winkel=0.0):
         px, py = P(x, y)
         r = sim.BALL_R * R_PX * skala
         base = farbe(gen)
-        hell = mische(base, (255, 255, 255), 0.55)
+        druck = max(0.0, (1.0 - quetsch) / (1.0 - sim.QUETSCH_MIN))   # 0..1
+        hell = mische(base, (255, 255, 255), 0.55 + 0.25 * druck)
         dunkel = mische(base, (0, 0, 0), 0.45)
-        # weicher Schein
-        glow = skia.GradientShader.MakeRadial((px, py), r * 1.9, [c4(base, alpha * 0.35), c4(base, 0)], [0.45, 1])
-        self.canvas.drawCircle(px, py, r * 1.9, skia.Paint(AntiAlias=True, Shader=glow))
-        sh = skia.GradientShader.MakeRadial((px - r * 0.35, py - r * 0.4), r * 1.45,
+        c = self.canvas
+        c.save()
+        c.translate(px, py)
+        if quetsch < 0.999:
+            # Verformung: in Druckrichtung platt, quer dazu breiter (Volumen bleibt ungefähr)
+            c.rotate(-math.degrees(q_winkel))
+            c.scale(quetsch, 1.0 / math.sqrt(quetsch))
+        glow = skia.GradientShader.MakeRadial((0, 0), r * 1.9, [c4(base, alpha * (0.35 + 0.4 * druck)), c4(base, 0)], [0.45, 1])
+        c.drawCircle(0, 0, r * 1.9, skia.Paint(AntiAlias=True, Shader=glow))
+        sh = skia.GradientShader.MakeRadial((-r * 0.35, -r * 0.4), r * 1.45,
                                             [c4(hell, alpha), c4(base, alpha), c4(dunkel, alpha)],
                                             [0.0, 0.45, 1.0])
-        self.canvas.drawCircle(px, py, r, skia.Paint(AntiAlias=True, Shader=sh))
-        self.canvas.drawCircle(px - r * 0.33, py - r * 0.38, r * 0.22,
-                               skia.Paint(AntiAlias=True, Color=skia.Color(255, 255, 255, int(alpha * 0.85)),
-                                          MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, r * 0.08)))
+        c.drawCircle(0, 0, r, skia.Paint(AntiAlias=True, Shader=sh))
+        c.drawCircle(-r * 0.33, -r * 0.38, r * 0.22,
+                     skia.Paint(AntiAlias=True, Color=skia.Color(255, 255, 255, int(alpha * 0.85)),
+                                MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, r * 0.08)))
+        c.restore()
 
     def _effekt(self, e, t, splitter):
         k = (t - e.t) / EFFEKT_DAUER
@@ -193,10 +201,10 @@ class Renderer:
         self._arm(0, t)
         self._arm(1, t)
         self._zahnrad(t)
-        for (x, y, gen, bid, geboren) in baelle:
+        for (x, y, gen, bid, geboren, quetsch, q_winkel) in baelle:
             alter = t - geboren
             skala = 1.0 if (alter > 0.12 or geboren == 0) else 0.35 + 0.65 * (alter / 0.12)
-            self._ball(x, y, gen, skala)
+            self._ball(x, y, gen, skala, quetsch=quetsch, q_winkel=q_winkel)
         for e, splitter in effekte:
             self._effekt(e, t, splitter)
         img = self.surface.makeImageSnapshot()

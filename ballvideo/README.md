@@ -1,9 +1,10 @@
 # Ball-Bounce-Video (Nachbau der Referenz)
 
 2D-Physiksimulation: Bälle fliegen in einem weißen Kreis. In der Mitte sitzt ein
-Zahnrad mit zwei grauen Bogen-Armen, die sich gegenläufig drehen. Wird ein Ball
-zwischen den Armen eingeklemmt, zerplatzt er (Splitter, Druckwelle, Glasklirren),
-und an seiner Stelle entstehen 4 Bälle der nächsten Farbe:
+Zahnrad mit zwei grauen Bogen-Armen, die sich gegenläufig drehen. Gerät ein Ball
+zwischen die Arme, ist er gefangen: Die Arme nehmen ihn mit und drücken ihn
+sichtbar platt (0,3 s). Dann platzt er, und es entstehen JEDES Mal 4 neue Bälle
+der nächsten Farbe. Start mit 1 Ball, danach füllt sich der Kreis:
 Magenta → Türkis → Orange → Blau → Gelb → …
 
 ## Video erzeugen
@@ -22,7 +23,8 @@ Dauer mit `--sekunden`. Andere Startbedingungen mit `--seed` / `--winkel`.
 |---|---|
 | `sim.py` | Physik: Geometrie, Kollisionen (Ball↔Kreis/Zahnrad/Arme/Ball), Zerplatzen, Nachwuchs |
 | `render.py` | Zeichnen mit Skia: Kreis, Metall-Arme, Zahnrad, glänzende Bälle, Platz-Effekte |
-| `audio.py` | Tonspur, komplett synthetisch: Ticken, Aufprall-Schläge, Splittern |
+| `audio.py` | Tonspur aus den Original-Sounds (`sounds/`): Ticken, Schlag beim Fangen, Knacken beim Platzen |
+| `sounds/` | aus dem Referenzvideo geschnittene Sounds (tick, schlag, quetschen) |
 | `erstelle_video.py` | Alles zusammen → MP4 |
 | `suche.py` | Sucht Startbedingungen, deren Zerplatz-Zeitpunkte der Referenz entsprechen |
 
@@ -47,6 +49,8 @@ Dauer mit `--sekunden`. Andere Startbedingungen mit `--seed` / `--winkel`.
   (ω × r) berücksichtigt, die Arme „schlagen“ die Bälle also mit.
 - Elastische Stöße; die Ballgeschwindigkeit wird sanft auf 1,0 gehalten
   (die Bälle in der Referenz fliegen mit nahezu konstantem Tempo).
-- Zerplatzen nur bei echtem Einklemmen (Spalt < 80 % des Balldurchmessers),
-  neue Bälle sind 0,6 s geschützt.
-- Hybrid wie in der Referenz: Zerplatzen nur bei jedem zweiten Schließen der Arme.
+- Gefangen = Ball berührt beide Arme von gegenüberliegenden Seiten und passt
+  nicht mehr dazwischen. Gefangene Bälle bleiben gefangen, bis sie platzen.
+- Neue Bälle quellen an der Quetschstelle heraus, gleiten 0,3 s über die Arme
+  und stoßen 0,2 s lang noch nicht mit anderen Bällen (kein Ruckeln).
+- Überlappungen zwischen Bällen werden sanft aufgelöst (max. Weg je Teilschritt).
