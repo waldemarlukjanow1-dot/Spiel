@@ -28,6 +28,8 @@ PROFIL = {
     "pause_phrase": (0.08, 0.16), # zwischen Phrasen innerhalb eines Satzes
 }
 
+MAX_STRECKUNG = 1.3  # stärker beschleunigen klingt künstlich
+
 EINSTELLUNGEN = {
     "exaggeration": 0.65,  # Ausdrucksstärke (0.5 = neutral)
     "cfg_weight": 0.35,    # niedriger = lockerer, schnellerer Sprechfluss
@@ -89,17 +91,28 @@ def main():
     text = open(args.input, encoding="utf-8").read() if args.input else args.text
     if not text:
         ap.error("Bitte Text oder --input angeben")
-    if args.seed is not None:
-        random.seed(args.seed)
-        np.random.seed(args.seed)
+    tts = lade_modell()
+    erzeuge(tts, text, args.output, referenz=args.referenz, tempo=args.tempo,
+            ausdruck=args.ausdruck, cfg=args.cfg, temp=args.temp,
+            seed=args.seed, pitch_angleichen=not args.kein_pitch)
 
+
+def lade_modell():
     import torch
     from chatterbox.mtl_tts import ChatterboxMultilingualTTS
-    if args.seed is not None:
-        torch.manual_seed(args.seed)
     geraet = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
     print(f"Lade Modell ({geraet}) …", file=sys.stderr)
-    tts = ChatterboxMultilingualTTS.from_pretrained(device=geraet)
+    return ChatterboxMultilingualTTS.from_pretrained(device=geraet)
+
+
+def erzeuge(tts, text, ausgabe, referenz=os.path.join(HIER, "referenz_thorsten_cc0.wav"),
+            tempo=1.0, ausdruck=EINSTELLUNGEN["exaggeration"], cfg=EINSTELLUNGEN["cfg_weight"],
+            temp=EINSTELLUNGEN["temperature"], seed=None, pitch_angleichen=True):
+    import torch
+    if seed is not None:
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
     sr = tts.sr
 
     teile = []
@@ -109,10 +122,10 @@ def main():
         wav = tts.generate(
             stueck,
             language_id="de",
-            audio_prompt_path=args.referenz,
-            exaggeration=args.ausdruck,
-            cfg_weight=args.cfg,
-            temperature=args.temp,
+            audio_prompt_path=referenz,
+            exaggeration=ausdruck,
+            cfg_weight=cfg,
+            temperature=temp,
         )
         wav = kuerze_stille(wav.squeeze().cpu().numpy(), sr)
         teile.append(wav)
@@ -128,18 +141,18 @@ def main():
         # Tempo: Ziel-Wörter/min aus Wortzahl und Sprechdauer
         woerter = len(re.findall(r"\w+", text))
         ist_wpm = woerter / (len(roh) / sr) * 60
-        tempo = min(max(PROFIL["wpm"] / ist_wpm, 0.85), 1.35) * args.tempo
+        faktor = min(max(PROFIL["wpm"] / ist_wpm, 0.85), MAX_STRECKUNG) * tempo
         # Tonhöhe: Halbtöne Richtung Zielprofil (max. ±3)
         pitch = 1.0
-        if not args.kein_pitch:
+        if pitch_angleichen:
             f0 = median_f0(rohpfad)
             if f0:
                 ht = max(-3, min(3, 12 * np.log2(PROFIL["f0_median"] / f0)))
                 pitch = 2 ** (ht / 12)
-        print(f"Ist {ist_wpm:.0f} Wörter/min -> Tempo x{tempo:.2f}, Tonhöhe x{pitch:.3f}", file=sys.stderr)
+        print(f"Ist {ist_wpm:.0f} Wörter/min -> Tempo x{faktor:.2f}, Tonhöhe x{pitch:.3f}", file=sys.stderr)
 
         filter_ = (
-            f"rubberband=tempo={tempo:.4f}:pitch={pitch:.4f}:formant=preserved,"
+            f"rubberband=tempo={faktor:.4f}:pitch={pitch:.4f}:formant=preserved,"
             "highpass=f=70,"
             "equalizer=f=180:t=q:w=1:g=2,equalizer=f=3500:t=q:w=1.5:g=2,"
             "acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80:makeup=2,"
@@ -147,10 +160,10 @@ def main():
         )
         subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-i", rohpfad, "-af", filter_,
-             "-ar", "44100", "-b:a", "192k", args.output],
+             "-ar", "44100", "-b:a", "192k", ausgabe],
             check=True,
         )
-    print(f"Fertig: {args.output}", file=sys.stderr)
+    print(f"Fertig: {ausgabe}", file=sys.stderr)
 
 
 if __name__ == "__main__":
