@@ -11,6 +11,7 @@ Ablauf:
     Klangfarbe/Sprechweise aus der CC0-Referenz (Thorsten-Voice)
  3. Abschnitte mit weichen Übergängen, leicht unregelmäßigen Pausen und
     leisem Raumklang statt digitaler Stille verbinden
+ 3b. Jeden Abschnitt per Spracherkennung prüfen, bei Versprechern neu erzeugen
  4. Tempo nur behutsam angleichen (starke Streckung klingt nach Roboter)
  5. Sanftes Mastering für Social Media (-14 LUFS)
 """
@@ -20,7 +21,7 @@ import numpy as np
 import soundfile as sf
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-STANDARD_REFERENZ = os.path.join(HIER, "referenz_lebendig_cc0.wav")
+STANDARD_REFERENZ = os.path.join(HIER, "referenz_tief_cc0.wav")
 
 PROFIL = {
     "wpm": 190,                    # Ziel: Wörter pro Minute inkl. Pausen
@@ -29,7 +30,7 @@ PROFIL = {
 
 # Nachträgliche Tempoänderung klein halten: alles über ~10 % erzeugt
 # hörbare Artefakte (metallisch, "Roboter").
-TEMPO_GRENZEN = (0.95, 1.10)
+TEMPO_GRENZEN = (0.95, 1.05)
 
 EINSTELLUNGEN = {
     "exaggeration": 0.6,   # Ausdrucksstärke (0.5 = neutral)
@@ -98,6 +99,27 @@ def raumklang(n, pegel_db=-70):
     return x / (np.abs(x).max() + 1e-9) * (10 ** (pegel_db / 20))
 
 
+_WHISPER = None
+
+
+def verstaendlichkeit(wav, sr, soll):
+    """0..1: wie gut die Spracherkennung den Solltext wiedererkennt.
+    Gibt None zurück, wenn faster-whisper nicht installiert ist."""
+    global _WHISPER
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        return None
+    import difflib
+    if _WHISPER is None:
+        _WHISPER = WhisperModel("small", device="cpu", compute_type="int8")
+    x = np.interp(np.arange(0, len(wav), sr / 16000), np.arange(len(wav)), wav).astype(np.float32)
+    segs, _ = _WHISPER.transcribe(x, language="de", beam_size=5)
+    ist = " ".join(s.text for s in segs)
+    norm = lambda t: re.sub(r"[^a-zäöüß ]", "", t.lower().replace("-", " ")).split()
+    return difflib.SequenceMatcher(None, " ".join(norm(soll)), " ".join(norm(ist))).ratio()
+
+
 def lade_modell():
     import torch
     from chatterbox.mtl_tts import ChatterboxMultilingualTTS
@@ -109,7 +131,7 @@ def lade_modell():
 def erzeuge(tts, text, ausgabe, referenz=STANDARD_REFERENZ, tempo=1.0,
             ausdruck=EINSTELLUNGEN["exaggeration"], cfg=EINSTELLUNGEN["cfg_weight"],
             temp=EINSTELLUNGEN["temperature"], max_woerter=EINSTELLUNGEN["max_woerter"],
-            seed=None, tempo_angleichen=True):
+            seed=None, tempo_angleichen=True, versuche=3, schwelle=0.93):
     import torch
     if seed is not None:
         random.seed(seed)
@@ -121,10 +143,22 @@ def erzeuge(tts, text, ausgabe, referenz=STANDARD_REFERENZ, tempo=1.0,
     abschnitte = teile_text(text, max_woerter)
     for n, abschnitt in enumerate(abschnitte, 1):
         print(f"[{n}/{len(abschnitte)}] {abschnitt}", file=sys.stderr)
-        wav = tts.generate(abschnitt, language_id="de", audio_prompt_path=referenz,
-                           exaggeration=ausdruck, cfg_weight=cfg, temperature=temp)
-        wav = blende(schneide(wav.squeeze().cpu().numpy().astype(np.float32), sr), sr)
-        teile.append(wav)
+        # Mehrere Versuche: Versprecher/verschluckte Wörter automatisch aussortieren
+        bester, beste_note = None, -1.0
+        for v in range(1, max(1, versuche) + 1):
+            wav = tts.generate(abschnitt, language_id="de", audio_prompt_path=referenz,
+                               exaggeration=ausdruck, cfg_weight=cfg, temperature=temp)
+            wav = blende(schneide(wav.squeeze().cpu().numpy().astype(np.float32), sr), sr)
+            note = verstaendlichkeit(wav, sr, abschnitt) if versuche > 1 else None
+            if note is None:
+                bester = wav
+                break
+            print(f"    Versuch {v}: Verständlichkeit {note:.0%}", file=sys.stderr)
+            if note > beste_note:
+                bester, beste_note = wav, note
+            if note >= schwelle:
+                break
+        teile.append(bester)
         if n < len(abschnitte):
             teile.append(np.zeros(int(random.uniform(*PROFIL["pause_satz"]) * sr), np.float32))
     roh = np.concatenate(teile)
@@ -169,6 +203,8 @@ def main():
     ap.add_argument("--temp", type=float, default=EINSTELLUNGEN["temperature"])
     ap.add_argument("--max-woerter", type=int, default=EINSTELLUNGEN["max_woerter"])
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--versuche", type=int, default=3,
+                    help="Versuche pro Abschnitt; der verständlichste wird genommen (1 = aus)")
     ap.add_argument("--kein-tempo", action="store_true", help="Tempo nicht nachträglich ändern")
     args = ap.parse_args()
 
@@ -178,7 +214,7 @@ def main():
     tts = lade_modell()
     erzeuge(tts, text, args.output, referenz=args.referenz, tempo=args.tempo,
             ausdruck=args.ausdruck, cfg=args.cfg, temp=args.temp, max_woerter=args.max_woerter,
-            seed=args.seed, tempo_angleichen=not args.kein_tempo)
+            seed=args.seed, tempo_angleichen=not args.kein_tempo, versuche=args.versuche)
 
 
 if __name__ == "__main__":

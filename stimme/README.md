@@ -16,8 +16,10 @@ Optionen:
 |---|---|
 | `--tempo 1.1` | schneller (0.9 = langsamer) |
 | `--ausdruck 0.9` | mehr Emotion/Betonung (0.5 = neutral) |
+| `--versuche 3` | Versuche pro Abschnitt, Versprecher werden automatisch aussortiert (1 = aus) |
+| `-o datei.wav` | Export als WAV (24 Bit) statt MP3 |
 | `--seed 7` | andere Variante desselben Textes (gleicher Seed = gleiches Ergebnis) |
-| `--kein-pitch` | Tonhöhe nicht anpassen |
+| `--kein-tempo` | Tempo nicht nachträglich anpassen |
 
 Tipp: Klingt ein Satz komisch, einfach mit anderem `--seed` neu erzeugen.
 Zahlen und Abkürzungen ausschreiben („neunundneunzig“ statt „99“).
@@ -44,11 +46,14 @@ Apple-Chip oder einer NVIDIA-Grafikkarte läuft es deutlich schneller als auf CP
 
 - **Chatterbox Multilingual** (Resemble AI, MIT-Lizenz): Sprachgenerierung
   mit Klangfarbe aus einer Referenzaufnahme, Deutsch unterstützt.
-- **Referenz:** `referenz_thorsten_cc0.wav`, echte Aufnahmen aus dem
-  Thorsten-Voice-Datensatz (CC0). Eigene, freie Stimme, keine Kopie einer
-  fremden Stimme.
-- **Nachbearbeitung:** Pausen nach gemessenem Profil, Tempo-/Tonhöhenangleich
-  (rubberband), Kompression und -14 LUFS.
+- **Referenz:** `referenz_tief_cc0.wav`, lebendige Sätze aus dem
+  Thorsten-Voice-Datensatz (CC0), um 2 Halbtöne inkl. Formanten tiefer
+  gelegt (männlicher, voller). Die KI erzeugt daraus neu, deshalb klingt das
+  Ergebnis sauber statt nachträglich verbogen.
+- **Selbstkontrolle:** Jeder Abschnitt wird per Whisper geprüft und bei
+  Versprechern neu erzeugt (bis zu 3 Versuche).
+- **Nachbearbeitung:** weiche Übergänge, leicht unregelmäßige Pausen,
+  höchstens 5 % Tempoangleich, sanfte Kompression, -14 LUFS.
 - Chatterbox setzt ein unhörbares Wasserzeichen (Perth), das die Aufnahme
   als KI-generiert kennzeichnet. TikTok verlangt ohnehin, KI-Inhalte zu kennzeichnen.
 
