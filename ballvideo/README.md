@@ -26,7 +26,6 @@ Dauer mit `--sekunden`. Andere Startbedingungen mit `--seed` / `--winkel`.
 | `audio.py` | Tonspur aus den Original-Sounds (`sounds/`): Ticken, Schlag beim Fangen, Knacken beim Platzen |
 | `sounds/` | aus dem Referenzvideo geschnittene Sounds (tick, schlag, quetschen) |
 | `erstelle_video.py` | Alles zusammen → MP4 |
-| `suche.py` | Sucht Startbedingungen, deren Zerplatz-Zeitpunkte der Referenz entsprechen |
 
 ## Aus der Referenz gemessen
 
