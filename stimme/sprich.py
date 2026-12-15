@@ -31,9 +31,9 @@ PROFIL = {
 MAX_STRECKUNG = 1.3  # stärker beschleunigen klingt künstlich
 
 EINSTELLUNGEN = {
-    "exaggeration": 0.65,  # Ausdrucksstärke (0.5 = neutral)
-    "cfg_weight": 0.35,    # niedriger = lockerer, schnellerer Sprechfluss
-    "temperature": 0.8,
+    "exaggeration": 0.7,   # Ausdrucksstärke (0.5 = neutral)
+    "cfg_weight": 0.3,     # niedriger = lockerer, schnellerer Sprechfluss
+    "temperature": 0.9,
 }
 
 
