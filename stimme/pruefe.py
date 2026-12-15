@@ -32,6 +32,10 @@ def analysiere(pfad, modell, soll=None):
     pp = call(s, "To PointProcess (periodic, cc)", 60, 400)
     jitter = call(pp, "Get jitter (local)", 0, 0, 0.0001, 0.02, 1.3) * 100
     shimmer = call([s, pp], "Get shimmer (local)", 0, 0, 0.0001, 0.02, 1.3, 1.6) * 100
+    # Spektraler Schwerpunkt: niedriger = dunkler/voller Klang
+    spek = np.abs(np.fft.rfft(a))
+    freq = np.fft.rfftfreq(len(a), 1 / 16000)
+    hell = float((spek * freq).sum() / spek.sum())
     segs, _ = modell.transcribe(a, language="de", word_timestamps=True)
     w = [x for sg in segs for x in sg.words]
     text = "".join(x.word for x in w).strip()
@@ -44,6 +48,7 @@ def analysiere(pfad, modell, soll=None):
         "pause": float(np.mean(pausen)) if pausen else 0.0,
         "jitter": jitter,
         "shimmer": shimmer,
+        "hell": hell,
         "text": text,
     }
     if soll:
@@ -60,12 +65,12 @@ def main():
     args = ap.parse_args()
     from faster_whisper import WhisperModel
     m = WhisperModel(args.modell, device="cpu", compute_type="int8")
-    print(f"{'Datei':28} {'F0 Hz':>6} {'Lebend.':>7} {'W/min':>6} {'Pause':>6} {'Genau':>6} {'Jitter%':>7} {'Shim%':>6}")
+    print(f"{'Datei':28} {'F0 Hz':>6} {'Lebend.':>7} {'W/min':>6} {'Pause':>6} {'Genau':>6} {'Jitter%':>7} {'Shim%':>6} {'Hell Hz':>7}")
     print(f"{'ZIEL':28} {ZIEL['f0']:6.0f} {ZIEL['lebendigkeit']:7.1f} {ZIEL['wpm']:6.0f} {ZIEL['pause']:6.2f}")
     for d in args.dateien:
         r = analysiere(d, m, args.text)
         g = f"{r['genauigkeit'] * 100:5.0f}%" if "genauigkeit" in r else "     -"
-        print(f"{d[-28:]:28} {r['f0']:6.0f} {r['lebendigkeit']:7.1f} {r['wpm']:6.0f} {r['pause']:6.2f} {g} {r['jitter']:7.2f} {r['shimmer']:6.1f}")
+        print(f"{d[-28:]:28} {r['f0']:6.0f} {r['lebendigkeit']:7.1f} {r['wpm']:6.0f} {r['pause']:6.2f} {g} {r['jitter']:7.2f} {r['shimmer']:6.1f} {r['hell']:7.0f}")
         print(f"   gehört: {r['text']}")
 
 

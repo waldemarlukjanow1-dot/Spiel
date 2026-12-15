@@ -91,7 +91,7 @@ def blende(wav, sr, ms=12):
     return wav
 
 
-def raumklang(n, pegel_db=-62):
+def raumklang(n, pegel_db=-70):
     """Leises, gefiltertes Rauschen: echte Aufnahmen sind nie digital still."""
     x = np.random.randn(n).astype(np.float32)
     x = np.convolve(x, np.ones(8) / 8, mode="same")  # weicher, weniger Zischen
