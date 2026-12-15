@@ -51,8 +51,8 @@ def _hex_gitter(n=60, abstand=2.06 * 0.039):
 
 HEX = _hex_gitter()
 MAX_BAELLE = 420       # Kreis ist dann gut gefüllt
-QUETSCH_DAUER = 0.3    # so lange wird ein gefangener Ball sichtbar zusammengedrückt, dann platzt er
-QUETSCH_MIN = 0.42     # stärkste Verformung (42 % der Dicke)
+QUETSCH_DAUER = 0.3    # Höchstdauer des Quetschens (normal platzt der Ball, sobald der Spalt zu eng wird)
+QUETSCH_MIN = 0.35     # so platt wird der Ball, bevor er platzt (35 % der Dicke)
 SCHUTZZEIT = 0.3       # frisch entstandene Bälle gleiten so lange über die Arme
 NEU_OHNE_STOSS = 0.2   # ... und stoßen so lange noch nicht mit anderen Bällen
 ZYKLUS = 2 * math.pi / abs(ARMS[0]["omega"] - ARMS[1]["omega"])   # Arme schließen sich alle 2,09 s
@@ -209,12 +209,13 @@ class Simulation:
                     if not b.gefangen:
                         b.gefangen_seit = t
                     tau = (t - b.gefangen_seit) / QUETSCH_DAUER
-                    # sichtbar und gleichmäßig plattdrücken (sanft beschleunigend)
-                    b.quetsch = 1 - (1 - QUETSCH_MIN) * min(1.0, tau) ** 1.5
+                    # Der Ball wird genau so platt, wie der Spalt zwischen den Armen eng ist:
+                    # er füllt den Spalt aus und ragt nie in einen Halbkreis hinein.
+                    b.quetsch = max(QUETSCH_MIN, min(1.0, spalt / (2 * BALL_R)))
                     b.q_winkel = math.atan2(q2y - q1y, q2x - q1x)
                     # sanft in die Mitte zwischen den Armen ziehen (kein Sprung)
                     mx, my = (q1x + q2x) / 2, (q1y + q2y) / 2
-                    k = min(1.0, dt * 18)
+                    k = min(1.0, dt * 40)
                     b.x += (mx - b.x) * k
                     b.y += (my - b.y) * k
                     w1, w2 = ARMS[0]["omega"], ARMS[1]["omega"]
@@ -223,7 +224,8 @@ class Simulation:
                     if not b.gefangen:
                         b.gefangen = True
                         self.ereignisse.append(Ereignis(t, "gefangen", b.x, b.y, b.gen))
-                    if tau >= 1.0:
+                    # Platzen, sobald der Spalt zu eng ist (oder spätestens nach QUETSCH_DAUER)
+                    if spalt <= QUETSCH_MIN * 2 * BALL_R or tau >= 1.0:
                         zerplatzt.append(b)
             if not gequetscht:
                 b.gefangen = False

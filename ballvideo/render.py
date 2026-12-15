@@ -197,14 +197,16 @@ class Renderer:
     def frame(self, t, baelle, effekte):
         c = self.canvas
         c.clear(skia.Color(0, 0, 0))
-        self._ring()
-        self._arm(0, t)
-        self._arm(1, t)
-        self._zahnrad(t)
+        # Bälle zuerst, Ring/Arme/Zahnrad darüber: so sieht man nie einen Ball,
+        # der in einen Halbkreis hineinragt (Überlappung wird verdeckt).
         for (x, y, gen, bid, geboren, quetsch, q_winkel) in baelle:
             alter = t - geboren
             skala = 1.0 if (alter > 0.12 or geboren == 0) else 0.35 + 0.65 * (alter / 0.12)
             self._ball(x, y, gen, skala, quetsch=quetsch, q_winkel=q_winkel)
+        self._ring()
+        self._arm(0, t)
+        self._arm(1, t)
+        self._zahnrad(t)
         for e, splitter in effekte:
             self._effekt(e, t, splitter)
         img = self.surface.makeImageSnapshot()

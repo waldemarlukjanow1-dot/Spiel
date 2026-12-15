@@ -3,7 +3,8 @@
 2D-Physiksimulation: Bälle fliegen in einem weißen Kreis. In der Mitte sitzt ein
 Zahnrad mit zwei grauen Bogen-Armen, die sich gegenläufig drehen. Gerät ein Ball
 zwischen die Arme, ist er gefangen: Die Arme nehmen ihn mit und drücken ihn
-sichtbar platt (0,3 s). Dann platzt er, und es entstehen JEDES Mal 4 neue Bälle
+genau so platt, wie der Spalt zwischen ihnen eng wird. Ist er auf 35 % gedrückt,
+platzt er, und es entstehen JEDES Mal 4 neue Bälle
 der nächsten Farbe. Start mit 1 Ball, danach füllt sich der Kreis:
 Magenta → Türkis → Orange → Blau → Gelb → …
 
@@ -17,6 +18,18 @@ python erstelle_video.py -o ball_test_15s.mp4
 Ausgabe: 1080×1920, 60 fps, H.264 (High, CRF 16) + AAC 48 kHz, -14 LUFS.
 Dauer mit `--sekunden`. Andere Startbedingungen mit `--seed` / `--winkel`.
 
+Mit Bildwechsel (Bälle bis 10 s, dann Spin-Transition auf ein Bild, ab 10 s nur
+noch der fremde Sound – dessen Samples werden nicht verändert, nur zeitlich platziert;
+Ausgabe dann in seiner Abtastrate, also ohne Resampling):
+
+```bash
+python erstelle_video.py -o ball_taube_15s.mp4 --bild eingabe/taube.jpg --sound eingabe/furz.mov --wechsel 10
+```
+
+`--spin` = Dauer der Drehung (0,7 s), `--rand` = abgeschnittener Bildrand (40 px).
+Die Bälle werden unter Ring, Armen und Zahnrad gezeichnet: Ein Ball ragt nie
+sichtbar in einen Halbkreis hinein.
+
 ## Dateien
 
 | Datei | Inhalt |
@@ -25,6 +38,7 @@ Dauer mit `--sekunden`. Andere Startbedingungen mit `--seed` / `--winkel`.
 | `render.py` | Zeichnen mit Skia: Kreis, Metall-Arme, Zahnrad, glänzende Bälle, Platz-Effekte |
 | `audio.py` | Tonspur aus den Original-Sounds (`sounds/`): Ticken, Schlag beim Fangen, Knacken beim Platzen |
 | `sounds/` | aus dem Referenzvideo geschnittene Sounds (tick, schlag, quetschen) |
+| `uebergang.py` | Spin-Transition aufs Bild, Sound unverändert übernehmen |
 | `erstelle_video.py` | Alles zusammen → MP4 |
 
 ## Aus der Referenz gemessen
