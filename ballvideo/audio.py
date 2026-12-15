@@ -36,7 +36,7 @@ def splittern(rng):
     rausch = rng.standard_normal(n)
     # Hochpass-artig: Differenz -> heller, glasiger Charakter
     hell = np.diff(np.r_[0, rausch]) * 0.6 + rausch * 0.25
-    s = hell * _huelle(n, 0.28)
+    s = hell * _huelle(n, 0.14)
     # Glas-"Pings"
     for _ in range(14):
         st = int(rng.uniform(0, 0.25) * SR); fr = rng.uniform(2500, 7500)
@@ -44,7 +44,7 @@ def splittern(rng):
         s[st:] += 0.18 * np.sin(2 * np.pi * fr * np.arange(m) / SR) * _huelle(m, rng.uniform(0.02, 0.08))
     # tiefer Wumms
     s += 0.9 * np.sin(2 * np.pi * (55 + 40 * np.exp(-t / 0.08)) * t) * _huelle(n, 0.12)
-    return s * 0.7
+    return s * 0.55
 
 
 def tonspur(ereignisse, dauer):
@@ -66,7 +66,8 @@ def tonspur(ereignisse, dauer):
         t += viertel
     letzter = -1.0
     for e in ereignisse:
-        if e.art == "arm" and e.staerke > 0.15 and e.t - letzter > 0.05:
+        # Nur kräftige Treffer (z. B. beim Einklemmen) - wie in der Referenz wenige, dumpfe Schläge
+        if e.art == "arm" and e.staerke > 1.6 and e.t - letzter > 0.12:
             lege(schlag(e.staerke, rng), e.t)
             letzter = e.t
         elif e.art == "platzen":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Erzeugt das 15-Sekunden-Testvideo (1080x1920, 60 fps, H.264 + AAC).
 
-    python erstelle_video.py [-o ausgabe.mp4] [--sekunden 15] [--seed 1 --winkel 1.3]
+    python erstelle_video.py [-o ausgabe.mp4] [--sekunden 15] [--seed 2 --winkel -1.5]
 """
 import argparse, os, subprocess, sys, tempfile
 import numpy as np
@@ -14,8 +14,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-o", "--output", default="ball_test_15s.mp4")
     ap.add_argument("--sekunden", type=float, default=15.0)
-    ap.add_argument("--seed", type=int, default=1)        # per suche.py gefunden:
-    ap.add_argument("--winkel", type=float, default=1.3)  # Zerplatzen wie in der Referenz
+    ap.add_argument("--seed", type=int, default=2)        # per suche.py gefunden:
+    ap.add_argument("--winkel", type=float, default=-1.5)  # Zerplatzen wie in der Referenz
     args = ap.parse_args()
 
     s = sim.Simulation(seed=args.seed, start_winkel=args.winkel)
@@ -43,8 +43,17 @@ def main():
 
     wav = os.path.join(tmp, "a.wav")
     sf.write(wav, audio.tonspur(s.ereignisse, args.sekunden), audio.SR)
+    # Lautheit in zwei Durchgängen exakt auf -14 LUFS (TikTok-Standard)
+    import json, re
+    mess = subprocess.run(["ffmpeg", "-hide_banner", "-i", wav, "-af",
+                           "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"],
+                          capture_output=True, text=True).stderr
+    m = json.loads(re.search(r"\{[^{}]*\}", mess[mess.rfind("{") - 1:]).group(0))
+    ln = (f"loudnorm=I=-14:TP=-1.5:LRA=11:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+          f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:"
+          f"offset={m['target_offset']}:linear=true")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", video, "-i", wav,
-                    "-af", "loudnorm=I=-14:TP=-1.5", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                    "-af", ln, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                     "-ar", "48000", "-t", f"{args.sekunden}", "-movflags", "+faststart", args.output], check=True)
     gruppen = sim.platz_gruppen(s.ereignisse)
     print("Zerplatzen:", [(round(a, 2), k) for a, k in gruppen], "Bälle am Ende:", len(s.baelle))

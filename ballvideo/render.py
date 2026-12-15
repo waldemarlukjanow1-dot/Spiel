@@ -20,7 +20,7 @@ FARBEN = [                   # Ballfarben je Generation (aus dem Video abgelesen
     (255, 70, 150),          # Pink
     (90, 230, 70),           # Grün
 ]
-EFFEKT_DAUER = 0.55
+EFFEKT_DAUER = 0.35
 GEAR_OMEGA = math.radians(-40)
 
 
@@ -74,8 +74,8 @@ class Renderer:
         r_in, r_out = (sim.ARM_A * R_PX - w / 2), (sim.ARM_A * R_PX + w / 2)
         shader = skia.GradientShader.MakeRadial(
             (mcx, mcy), r_out,
-            [skia.Color(120, 120, 124), skia.Color(150, 150, 154), skia.Color(196, 196, 200),
-             skia.Color(172, 172, 176), skia.Color(128, 128, 132)],
+            [skia.Color(112, 106, 110), skia.Color(146, 139, 143), skia.Color(184, 177, 181),
+             skia.Color(164, 157, 161), skia.Color(118, 112, 116)],
             [r_in / r_out - 0.001, r_in / r_out + 0.12 * w / r_out, 0.5 * (r_in + r_out) / r_out,
              (r_out - 0.25 * w) / r_out, 1.0])
         self.canvas.drawPath(pfad, skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style,
@@ -155,20 +155,22 @@ class Renderer:
         for j in range(3):
             kk = k * 1.25 - j * 0.12
             if 0 < kk < 1:
-                rad = (0.03 + 0.16 * kk) * R_PX
-                a = int(150 * (1 - kk))
+                rad = (0.05 + 0.09 * kk) * R_PX
+                a = int(130 * (1 - kk))
                 self.canvas.drawCircle(px, py, rad, skia.Paint(
                     AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=3.5 * (1 - kk) + 1,
                     Color=skia.Color(150, 150, 160, a)))
         # Blitz
-        if k < 0.25:
-            a = int(220 * (1 - k / 0.25))
-            g = skia.GradientShader.MakeRadial((px, py), sim.BALL_R * R_PX * 3,
-                                               [c4(mische(base, (255, 255, 255), 0.6), a), c4(base, 0)], [0, 1])
-            self.canvas.drawCircle(px, py, sim.BALL_R * R_PX * 3, skia.Paint(AntiAlias=True, Shader=g))
+        if k < 0.45:
+            a = int(235 * (1 - k / 0.45))
+            rr = sim.BALL_R * R_PX * 2.6
+            g = skia.GradientShader.MakeRadial((px, py), rr,
+                                               [skia.Color(255, 255, 255, a), c4(mische(base, (255, 255, 255), 0.5), int(a * 0.6)),
+                                                c4(base, 0)], [0, 0.55, 1])
+            self.canvas.drawCircle(px, py, rr, skia.Paint(AntiAlias=True, Shader=g))
         # Splitter
         for (w, v, groesse, drall, form) in splitter:
-            weg = v * (1 - (1 - k) ** 2.2) / 2.2 * EFFEKT_DAUER * R_PX * 2.2
+            weg = v * (1 - (1 - k) ** 2.0) * 0.09 * R_PX
             sx, sy = px + math.cos(w) * weg, py + math.sin(w) * weg
             a = int(255 * (1 - k) ** 1.3)
             self.canvas.save()
