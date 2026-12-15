@@ -33,7 +33,7 @@ def tonspur(ereignisse, dauer):
             out[i:i + m] += sig[:m] * gain
 
     viertel = sim.ZYKLUS / 4
-    t = 1.54 % viertel          # Phase wie im Original (Tick bei 1,54 s)
+    t = (1.54 - sim.ARM_VERSATZ) % viertel   # Phase wie im Original (Tick bei 1,54 s), an die Arme gekoppelt
     while t < dauer:
         lege(tick, t)
         t += viertel

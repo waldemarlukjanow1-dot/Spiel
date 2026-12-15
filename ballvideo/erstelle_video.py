@@ -7,7 +7,7 @@ Optional mit Bildwechsel: ab --wechsel Sekunden dreht sich --bild per Spin-Über
 ins Bild und überdeckt alles; gleichzeitig startet --sound (Samples unverändert).
     python erstelle_video.py --bild taube.jpg --sound furz.mp4 --wechsel 10
 """
-import argparse, os, subprocess, sys, tempfile
+import argparse, copy, os, subprocess, sys, tempfile
 import numpy as np
 import soundfile as sf
 
@@ -25,7 +25,10 @@ def main():
     ap.add_argument("--wechsel", type=float, default=10.0, help="Zeitpunkt des Übergangs (s)")
     ap.add_argument("--spin", type=float, default=0.7, help="Dauer der Spin-Transition (s)")
     ap.add_argument("--rand", type=int, default=40, help="Pixel, die vom Bildrand abgeschnitten werden")
+    ap.add_argument("--versatz", type=float, default=0.0,
+                    help="Arm-Stellung zeitlich verschieben (s), damit ein Quetschen auf den Schnitt fällt")
     args = ap.parse_args()
+    sim.ARM_VERSATZ = args.versatz
     mit_wechsel = bool(args.bild or args.sound)
     ende_baelle = args.wechsel if mit_wechsel else args.sekunden
     bild = uebergang.lade_bild(args.bild, render.B, render.H, args.rand) if args.bild else None
@@ -40,6 +43,7 @@ def main():
                            "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p",
                            "-profile:v", "high", "-movflags", "+faststart", video], stdin=subprocess.PIPE)
     effekte = []
+    eingefroren = False
     for f in range(n):
         t = f / s.fps
         if bild is not None and t >= args.wechsel + args.spin:
@@ -56,6 +60,19 @@ def main():
         ff.stdin.write(rgba.tobytes())
         if f % 60 == 0:
             print(f"Frame {f}/{n}, Bälle {len(baelle)}", file=sys.stderr)
+        if mit_wechsel and t + 1 / s.fps >= args.wechsel:
+            # Nach dem Schnitt läuft die Szene nur weiter, solange dabei niemand gefangen wird
+            # oder platzt: Kurz vor dem letzten Quetschen friert sie ein - es findet nie statt.
+            if not eingefroren:
+                probe = copy.deepcopy(s)
+                n_alt = len(probe.ereignisse)
+                probe.schritt()
+                if any(e.art in ("gefangen", "platzen") for e in probe.ereignisse[n_alt:]):
+                    eingefroren = True
+                    print(f"Szene eingefroren bei {t:.3f} s (letztes Quetschen verhindert)", file=sys.stderr)
+                else:
+                    s = probe
+            continue
         s.schritt()
     ff.stdin.close(); ff.wait()
 

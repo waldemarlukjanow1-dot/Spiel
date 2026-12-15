@@ -58,9 +58,12 @@ NEU_OHNE_STOSS = 0.2   # ... und stoßen so lange noch nicht mit anderen Bällen
 ZYKLUS = 2 * math.pi / abs(ARMS[0]["omega"] - ARMS[1]["omega"])   # Arme schließen sich alle 2,09 s
 
 
+ARM_VERSATZ = 0.0     # verschiebt die Arm-Stellung zeitlich (s), z. B. damit ein Quetschen genau auf den Schnitt fällt
+
+
 def arm_winkel(i, t):
     a = ARMS[i]
-    return a["phi0"] + a["omega"] * t
+    return a["phi0"] + a["omega"] * (t + ARM_VERSATZ)
 
 
 def arm_geometrie(i, t):
