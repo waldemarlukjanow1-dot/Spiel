@@ -38,6 +38,7 @@ sichtbar in einen Halbkreis hinein.
 | `render.py` | Zeichnen mit Skia: Kreis, Metall-Arme, Zahnrad, glänzende Bälle, Platz-Effekte |
 | `audio.py` | Tonspur aus den Original-Sounds (`sounds/`): Ticken, Schlag beim Fangen, Knacken beim Platzen |
 | `sounds/` | aus dem Referenzvideo geschnittene Sounds (tick, schlag, quetschen) |
+| `furz_synth.py` | Eigener, synthetischer Furz-Sound (`sounds/furz_synth.wav`, frei nutzbar) |
 | `uebergang.py` | Spin-Transition aufs Bild, Sound unverändert übernehmen |
 | `erstelle_video.py` | Alles zusammen → MP4 |
 
