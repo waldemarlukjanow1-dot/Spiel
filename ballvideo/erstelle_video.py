@@ -27,8 +27,11 @@ def main():
     ap.add_argument("--rand", type=int, default=40, help="Pixel, die vom Bildrand abgeschnitten werden")
     ap.add_argument("--versatz", type=float, default=0.0,
                     help="Arm-Stellung zeitlich verschieben (s), damit ein Quetschen auf den Schnitt fällt")
+    ap.add_argument("--quetsch-halbtoene", type=float, default=0.0,
+                    help="Quetsch-/Platzsound so viele Halbtöne höher (Chipmunk), z. B. 6")
     args = ap.parse_args()
     sim.ARM_VERSATZ = args.versatz
+    audio.QUETSCH_HALBTOENE = args.quetsch_halbtoene
     mit_wechsel = bool(args.bild or args.sound)
     ende_baelle = args.wechsel if mit_wechsel else args.sekunden
     bild = uebergang.lade_bild(args.bild, render.B, render.H, args.rand) if args.bild else None

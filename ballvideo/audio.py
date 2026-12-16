@@ -22,8 +22,22 @@ def _lade(name):
     return a
 
 
+QUETSCH_HALBTOENE = 0.0   # > 0: Platz-/Quetschsound höher (Chipmunk-Effekt: schneller abgespielt)
+
+
+def _hoeher(sig, halbtoene):
+    """Wie schneller abspielen: Tonhöhe und Tempo steigen zusammen (Chipmunk)."""
+    if not halbtoene:
+        return sig
+    f = 2 ** (halbtoene / 12)
+    alt = np.arange(len(sig))
+    neu = np.arange(0, len(sig) - 1, f)
+    return np.stack([np.interp(neu, alt, sig[:, k]) for k in range(sig.shape[1])], axis=1)
+
+
 def tonspur(ereignisse, dauer):
     tick, schlag, platz = _lade("tick.wav"), _lade("schlag.wav"), _lade("quetschen.wav")
+    platz = _hoeher(platz, QUETSCH_HALBTOENE)
     out = np.zeros((int(dauer * SR) + SR, 2))
 
     def lege(sig, t, gain=1.0):
