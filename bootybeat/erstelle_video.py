@@ -16,8 +16,8 @@ FPS = 60
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("-o", "--output", default="booty_beat_challenge.mp4")
-    ap.add_argument("--vorschau", default="booty_beat_vorschau.mp4")
+    ap.add_argument("-o", "--output", default="booty_beat_challenge_v2.mp4")
+    ap.add_argument("--vorschau", default="booty_beat_vorschau_v2.mp4")
     args = ap.parse_args()
     tmp = tempfile.mkdtemp()
 

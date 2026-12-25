@@ -85,13 +85,44 @@ def pluck(freqs, dauer, lang):
     return out * 0.32 / max(1, len(freqs) ** 0.5)
 
 
+def whoosh(dauer):
+    n = int(dauer * SR)
+    x = RNG.normal(0, 1, n)
+    out = np.zeros(n)
+    st = int(0.04 * SR)
+    for k in range(0, n, st):
+        p = k / n
+        f = 300 + 2500 * np.sin(np.pi * p)
+        out[k:k + st] = band(x[k:k + st], f * 0.6, f * 1.6) * np.sin(np.pi * p) ** 2
+    return out * 0.35
+
+
+def pfeife(dauer, f0=500, f1=1500):
+    """Lotus-/Lockpfeife nach oben (Augenbraue geht hoch)."""
+    t = np.arange(int(dauer * SR)) / SR
+    f = f0 * (f1 / f0) ** (t / dauer) * (1 + 0.012 * np.sin(2 * np.pi * 6 * t))
+    ton = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.15 * np.sin(4 * np.pi * np.cumsum(f) / SR)
+    luft = band(RNG.normal(0, 1, len(t)), 1500, 6000) * 0.05
+    return (ton * 0.3 + luft) * np.minimum(1, t / 0.05) * np.minimum(1, (dauer - t) / 0.04)
+
+
+def boom():
+    """Tiefer, dramatischer Einschlag (die Pointe)."""
+    t = np.arange(int(2.2 * SR)) / SR
+    f = 38 + 60 * np.exp(-t / 0.12)
+    ton = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.7)
+    oben = band(RNG.normal(0, 1, len(t)), 60, 900) * np.exp(-t / 0.25) * 0.5
+    hall = band(RNG.normal(0, 1, len(t)), 200, 3000) * np.exp(-t / 0.6) * 0.06
+    return np.tanh(2.2 * (ton + oben + hall)) * 0.9
+
+
 def tonspur():
     T = tl.DAUER
-    rest = 2.0
-    n = int((T + rest) * SR)
+    n = int(T * SR) + SR
     drums = np.zeros(n)
     musik = np.zeros(n)
     tiles = np.zeros(n)
+    fx = np.zeros(n)
     sidechain = np.ones(n)
 
     def lege(buf, sig, t, g=1.0):
@@ -100,42 +131,52 @@ def tonspur():
         if m > 0:
             buf[i:i + m] += sig[:m] * g
 
+    def duck(t):
+        k = int(round(t * SR))
+        m = min(int(0.35 * SR), n - k)
+        d = 1 - 0.6 * np.exp(-np.arange(m) / SR / 0.12)
+        sidechain[k:k + m] = np.minimum(sidechain[k:k + m], d)
+
     pause0, pause1 = tl.PAUSE
+    # Einzähler (zwei Sticks)
+    for i in range(2):
+        lege(drums, hat(offen=False), i * tl.BEAT, 1.0)
+        lege(drums, clap(0.25), i * tl.BEAT, 0.3)
     for b in range(tl.TAKTE * 4):
-        t = b * tl.BEAT
-        takt = b // 4
-        in_pause = pause0 - 1e-6 <= t < pause1 - 1e-6
-        if not in_pause:
-            lege(drums, kick(stark=abs(t - tl.DROP) < 1e-6), t, 0.9)
-            k = int(round(t * SR))
-            m = min(int(0.3 * SR), n - k)
-            duck = 1 - 0.65 * np.exp(-np.arange(m) / SR / 0.09)
-            sidechain[k:k + m] = np.minimum(sidechain[k:k + m], duck)
-            if b % 2 == 1:
-                lege(drums, clap(), t, 0.7)
-        # Hi-Hats
-        if takt >= 2 and not in_pause:
-            lege(drums, hat(offen=takt >= 8), t + tl.BEAT / 2, 0.8 if takt >= 8 else 0.6)
-        if takt >= 4 and not in_pause:
-            for s16 in (1, 3):
-                lege(drums, hat(), t + s16 * tl.BEAT / 4, 0.35)
-    # Snare-Roll + Riser in der Pause vor dem Drop
+        t = tl.VORLAUF + b * tl.BEAT
+        takt, im_takt = divmod(b, 4)
+        if pause0 - 1e-6 <= t < pause1 - 1e-6:
+            continue
+        # Groove: Kick auf 1 und 3 (+ "und" vor der 3 ab Takt 3), Clap auf 2 und 4
+        if im_takt in (0, 2):
+            lege(drums, kick(stark=im_takt == 0 and takt == 12), t, 0.85)
+            duck(t)
+        if im_takt == 1 and takt >= 2:
+            lege(drums, kick(), t + tl.BEAT / 2, 0.6)
+            duck(t + tl.BEAT / 2)
+        if im_takt in (1, 3):
+            lege(drums, clap(), t, 0.55)
+        if takt >= 1:
+            lege(drums, hat(offen=takt >= 12), t + tl.BEAT / 2, 0.55)
+        if takt >= 4:
+            lege(drums, hat(), t, 0.3)
+    # Snare-Roll + Riser im Break vor dem Finale
     n_roll = int(round((pause1 - pause0) / (tl.BEAT / 4)))
     for i in range(n_roll):
-        lege(drums, clap(0.25 + 0.75 * i / n_roll), pause0 + i * tl.BEAT / 4, 0.45)
+        lege(drums, clap(0.2 + 0.8 * i / n_roll), pause0 + i * tl.BEAT / 4, 0.35)
     lang = int((pause1 - pause0 + 0.5) * SR)
     riser = RNG.normal(0, 1, lang)
     stueck = int(0.05 * SR)
     for k in range(0, lang, stueck):
         x = k / lang
-        riser[k:k + stueck] = band(riser[k:k + stueck], 300 + 6000 * x, 1200 + 9000 * x) * (0.05 + 0.4 * x ** 2)
-    lege(drums, riser, pause0 - 0.5, 0.5)
-    lege(drums, crash(), tl.DROP, 1.0)
+        riser[k:k + stueck] = band(riser[k:k + stueck], 300 + 6000 * x, 1200 + 9000 * x) * (0.05 + 0.35 * x ** 2)
+    lege(drums, riser, pause0 - 0.5, 0.45)
+    lege(drums, crash(), tl.DROP, 0.8)
 
-    # Bass (8tel) und Pad
+    # Bass (8tel) und Pad bis zum Spielende
     for takt in range(tl.TAKTE):
         akk = tl.AKKORDE[takt]
-        t_takt = takt * 4 * tl.BEAT
+        t_takt = tl.VORLAUF + takt * 4 * tl.BEAT
         grund = midi_hz(tl.BASS[akk])
         for e in range(8):
             t = t_takt + e * tl.BEAT / 2
@@ -143,22 +184,34 @@ def tonspur():
                 continue
             ton = saege(grund * (2 if e % 2 else 1), tl.BEAT / 2 * 0.9, 900)
             tt = np.arange(len(ton)) / SR
-            lege(musik, ton * np.exp(-tt / 0.18) * np.minimum(1, tt / 0.004), t, 0.22)
+            lege(musik, ton * np.exp(-tt / 0.22) * np.minimum(1, tt / 0.004), t, 0.2)
         pad = np.zeros(int(4 * tl.BEAT * SR))
         for pc in akk:
             pad += saege(midi_hz(48 + pc), 4 * tl.BEAT, 1800, 0.004)
         tt = np.arange(len(pad)) / SR
         hull = np.minimum(1, tt / 0.08) * np.minimum(1, (4 * tl.BEAT - tt) / 0.08)
-        lege(musik, pad * hull, t_takt, 0.035 if takt != 7 else 0.05)
+        lege(musik, pad * hull, t_takt, 0.035 if takt != 11 else 0.05)
 
-    # Tile-Noten
+    # Tile-Noten (klar hörbar, Musik soll sie nicht übertönen)
     for e in tl.ereignisse():
-        lege(tiles, pluck([midi_hz(m) for m in e["noten"]], e["t1"] - e["t0"], e["lang"]), e["t0"], 1.0)
+        lege(tiles, pluck([midi_hz(m) for m in e["noten"]], e["t1"] - e["t0"], e["lang"]), e["t0"], 1.15)
 
-    mix = drums + musik * sidechain + tiles
-    # Loop: Ausklang nach dem Ende kommt an den Anfang (nahtlos)
-    N = int(round(T * SR))
-    mix[:n - N] += mix[N:]
-    mix = mix[:N]
+    # Schluss: Schlussakkord + Crash, dann Stille -> Umdrehen -> Pfeife -> Boom
+    ende = tl.SPIEL_ENDE
+    lege(drums, kick(stark=True), ende, 0.9)
+    lege(drums, crash(), ende, 0.6)
+    lege(fx, whoosh(tl.T_DREH1 - tl.T_DREH0 + 0.1), tl.T_DREH0 - 0.05, 0.8)
+    lege(fx, pfeife(tl.T_BRAUE1 - tl.T_BRAUE0), tl.T_BRAUE0, 0.9)
+    lege(fx, boom(), tl.T_BRAUE1, 1.0)
+
+    mix = drums * 0.85 + musik * sidechain + tiles + fx
+    # alles Musikalische nach dem Spielende sanft, aber schnell ausblenden (dramatische Pause)
+    k0 = int(ende * SR)
+    k1 = k0 + int(0.9 * SR)
+    hull = np.ones(n)
+    hull[k0:k1] = np.linspace(1, 0, k1 - k0)
+    hull[k1:] = 0
+    mix = (drums * 0.85 + musik * sidechain + tiles) * hull + fx
+    mix = mix[:int(round(T * SR))]
     mix = np.tanh(mix * 1.2) / np.tanh(1.2)
     return np.stack([mix, mix], axis=1).astype(np.float32)
